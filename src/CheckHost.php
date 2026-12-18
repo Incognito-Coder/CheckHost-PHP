@@ -143,6 +143,36 @@ class CheckHost
     }
 
     /**
+     * Fetches IP and geolocation details for a host or IP address from Check-Host's ip-info page.
+     *
+     * @return array{
+     *     host: string,
+     *     ip: ?string,
+     *     providers: array<string, array<string, mixed>>,
+     *     links: array<string, string>
+     * }
+     */
+    public function ipInfo(string $host): array
+    {
+        $normalizedHost = $this->normalizeHost($host);
+        $response = $this->sendGetRequest(
+            Uri::IP_INFO,
+            ['host' => $normalizedHost],
+            'text/html,application/xhtml+xml,application/json'
+        );
+
+        if ($response['json'] !== null) {
+            throw new InvalidResponseException(
+                'Unexpected JSON payload received from Check-Host ip-info endpoint.',
+                $response['body'],
+                $response['statusCode']
+            );
+        }
+
+        return IpInfoParser::parse($response['body'], $normalizedHost, $response['statusCode']);
+    }
+
+    /**
      * Lists available Check-Host nodes by IP addresses or host metadata.
      *
      * @return array<string, mixed>
@@ -259,6 +289,14 @@ class CheckHost
     }
 
     /**
+     * Fetches IP and geolocation details and returns them encoded as a JSON string.
+     */
+    public function IPInfoCheck(string $host): string
+    {
+        return json_encode($this->ipInfo($host), JSON_THROW_ON_ERROR);
+    }
+
+    /**
      * Lists available Check-Host nodes and returns the raw JSON response body.
      */
     public function Nodes(?string $type = null): string
@@ -309,10 +347,7 @@ class CheckHost
      */
     private function executeCheck(CheckType $type, string $host, ?int $maxNodes, array $nodes): array
     {
-        $normalizedHost = trim($host);
-        if ($normalizedHost === '') {
-            throw new InvalidArgumentException('Target host cannot be empty.');
-        }
+        $normalizedHost = $this->normalizeHost($host);
 
         if ($maxNodes !== null && $maxNodes < 1) {
             throw new InvalidArgumentException('maxNodes must be at least 1.');
@@ -481,6 +516,16 @@ class CheckHost
         usleep($microseconds);
     }
 
+    private function normalizeHost(string $host): string
+    {
+        $normalized = trim($host);
+        if ($normalized === '') {
+            throw new InvalidArgumentException('Target host cannot be empty.');
+        }
+
+        return $normalized;
+    }
+
     /**
      * @param array<string, mixed> $query
      *
@@ -488,9 +533,36 @@ class CheckHost
      */
     private function requestJson(string $url, array $query = [], bool $isResultLookup = false): array
     {
+        $response = $this->sendGetRequest($url, $query, 'application/json', $isResultLookup);
+
+        if ($response['json'] === null) {
+            throw new InvalidResponseException(
+                sprintf('Expected JSON object from Check-Host API, got invalid payload (HTTP %d).', $response['statusCode']),
+                $response['body'],
+                $response['statusCode']
+            );
+        }
+
+        return [
+            'body' => $response['body'],
+            'data' => $response['json'],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $query
+     *
+     * @return array{statusCode: int, body: string, json: ?array<string, mixed>}
+     */
+    private function sendGetRequest(
+        string $url,
+        array $query,
+        string $acceptHeader,
+        bool $isResultLookup = false
+    ): array {
         $options = [
             'headers' => [
-                'Accept' => 'application/json',
+                'Accept' => $acceptHeader,
             ],
         ];
 
@@ -553,36 +625,31 @@ class CheckHost
             );
         }
 
-        if (!$isValidJsonArray) {
-            throw new InvalidResponseException(
-                sprintf('Expected JSON object from Check-Host API, got invalid payload (HTTP %d).', $statusCode),
-                $body,
-                $statusCode
-            );
-        }
+        if ($isValidJsonArray) {
+            if (isset($decoded['error']) && $decoded['error'] !== '' && $decoded['error'] !== null) {
+                $errorCode = is_scalar($decoded['error']) ? (string) $decoded['error'] : 'api_error';
+                throw new ApiException(
+                    sprintf('Check-Host API error: %s.', $errorCode),
+                    $errorCode,
+                    $decoded,
+                    $statusCode
+                );
+            }
 
-        if (isset($decoded['error']) && $decoded['error'] !== '' && $decoded['error'] !== null) {
-            $errorCode = is_scalar($decoded['error']) ? (string) $decoded['error'] : 'api_error';
-            throw new ApiException(
-                sprintf('Check-Host API error: %s.', $errorCode),
-                $errorCode,
-                $decoded,
-                $statusCode
-            );
-        }
-
-        if (array_key_exists('ok', $decoded) && (int) $decoded['ok'] !== 1) {
-            throw new ApiException(
-                'Check-Host API returned a non-ok response.',
-                'api_error',
-                $decoded,
-                $statusCode
-            );
+            if (array_key_exists('ok', $decoded) && (int) $decoded['ok'] !== 1) {
+                throw new ApiException(
+                    'Check-Host API returned a non-ok response.',
+                    'api_error',
+                    $decoded,
+                    $statusCode
+                );
+            }
         }
 
         return [
+            'statusCode' => $statusCode,
             'body' => $body,
-            'data' => $decoded,
+            'json' => $isValidJsonArray ? $decoded : null,
         ];
     }
 }

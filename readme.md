@@ -7,6 +7,7 @@ A modern, strictly typed PHP 8.1+ wrapper for the [Check-Host.net](https://check
 - Supports all Check-Host diagnostic checks: **Ping**, **HTTP**, **TCP**, **UDP**, and **DNS**
 - Supports `max_nodes` and targeting specific `node` identifiers
 - Lists active monitoring nodes by IP address (`ips`) or full host metadata (`hosts`)
+- Fetches multi-provider IP & geolocation details (`ipInfo()`, `IPInfoCheck()`) from `/ip-info`
 - Supports both standard (`/check-result/{id}`) and extended (`/check-result-extended/{id}`) results
 - Smart polling (`waitForResult()`) that exits as soon as all nodes finish instead of blocking for a fixed duration
 - Typed exception hierarchy (`ApiException`, `RequestException`, `InvalidResponseException`, `MissingRequestIdException`, `InvalidArgumentException`)
@@ -16,7 +17,9 @@ A modern, strictly typed PHP 8.1+ wrapper for the [Check-Host.net](https://check
 ## Requirements
 
 - PHP `^8.1`
+- `ext-dom`
 - `ext-json`
+- `ext-libxml`
 - `guzzlehttp/guzzle` `^7.8`
 
 ## Installation
@@ -97,6 +100,16 @@ $hosts = $checkHost->getNodes(NodeType::Hosts); // Node hostnames with ASN, IP, 
 $ips = $checkHost->getNodes(NodeType::Ips);     // List of node IP addresses
 ```
 
+### IP & Geolocation Lookup (`/ip-info`)
+
+```php
+$info = $checkHost->ipInfo('mr-alireza.ir');
+
+echo $info['ip'] . PHP_EOL;
+echo $info['providers']['dbip']['country'] . PHP_EOL;
+echo $info['providers']['dbip']['asn'] . PHP_EOL;
+```
+
 ### Custom Guzzle Client
 
 ```php
@@ -127,7 +140,7 @@ $checkHost->PingCheck('example.com');
 echo $checkHost->CheckResult();
 ```
 
-Available raw-JSON methods: `PingCheck()`, `HTTPCheck()`, `TCPCheck()`, `UDPCheck()`, `DNSCheck()`, `Nodes()`, `CheckResult()`, `CheckResultExtended()`.
+Available raw-JSON methods: `PingCheck()`, `HTTPCheck()`, `TCPCheck()`, `UDPCheck()`, `DNSCheck()`, `IPInfoCheck()`, `Nodes()`, `CheckResult()`, `CheckResultExtended()`.
 
 ## Examples
 
@@ -136,6 +149,7 @@ Runnable example scripts are in [examples/](examples/):
 - [examples/basic.php](examples/basic.php)
 - [examples/nodes.php](examples/nodes.php)
 - [examples/checks.php](examples/checks.php)
+- [examples/ip-info.php](examples/ip-info.php)
 
 ## Testing
 

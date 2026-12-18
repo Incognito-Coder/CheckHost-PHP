@@ -20,6 +20,8 @@ class Uri
     public const REPORT = 'https://check-host.net/check-report';
     public const NODES_IPS = 'https://check-host.net/nodes/ips';
     public const NODES_HOSTS = 'https://check-host.net/nodes/hosts';
+    public const IP_INFO = 'https://check-host.net/ip-info';
+    public const IP_INFO_WHOIS = 'https://check-host.net/ip-info/whois';
 
     /**
      * @deprecated Use Uri::NODES_IPS and Uri::NODES_HOSTS instead.

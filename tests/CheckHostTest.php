@@ -604,6 +604,85 @@ final class CheckHostTest extends TestCase
         $checkHost->getResult('abc', extended: true);
     }
 
+    public function testIpInfoFetchesAndParsesHtmlAndEncodesJson(): void
+    {
+        $history = [];
+        $html = <<<'HTML'
+<!DOCTYPE html>
+<html>
+<head><meta http-equiv="content-type" content="text/html; charset=utf-8" /></head>
+<body>
+  <h1>IP and website location: <span>mr-alireza.ir</span></h1>
+  <div id="content2">
+    <div class="ipinfo-item" id="ip_info-dbip">
+      <strong>DB-IP (01.12.2026)</strong>
+      <table class="ipinfo-table">
+        <tr><td>IP address</td><td><strong>81.12.92.61</strong></td></tr>
+        <tr><td>ASN</td><td>206647</td></tr>
+        <tr><td>Country</td><td><strong>Iran</strong> (IR)</td></tr>
+      </table>
+      <script>map_info.addMap("map-dbip", 35.7446, 51.4082, null);</script>
+    </div>
+  </div>
+</body>
+</html>
+HTML;
+
+        $checkHost = $this->createClient([
+            new Response(200, ['Content-Type' => 'text/html'], $html),
+            new Response(200, ['Content-Type' => 'text/html'], $html),
+        ], $history);
+
+        $info = $checkHost->ipInfo(' mr-alireza.ir ');
+        self::assertSame('mr-alireza.ir', $info['host']);
+        self::assertSame('81.12.92.61', $info['ip']);
+        self::assertSame('206647', $info['providers']['dbip']['asn']);
+        self::assertSame('IR', $info['providers']['dbip']['country_code']);
+        self::assertSame(35.7446, $info['providers']['dbip']['latitude']);
+
+        $json = $checkHost->IPInfoCheck('mr-alireza.ir');
+        self::assertSame($info, json_decode($json, true, 512, JSON_THROW_ON_ERROR));
+
+        self::assertCount(2, $history);
+        $request = $history[0]['request'];
+        self::assertSame('/ip-info', $request->getUri()->getPath());
+        self::assertSame('host=mr-alireza.ir', $request->getUri()->getQuery());
+        self::assertSame('text/html,application/xhtml+xml,application/json', $request->getHeaderLine('Accept'));
+    }
+
+    public function testIpInfoRejectsEmptyHost(): void
+    {
+        $checkHost = $this->createClient([]);
+
+        $this->expectException(InvalidArgumentException::class);
+        $checkHost->ipInfo('   ');
+    }
+
+    public function testIpInfoThrowsApiExceptionOnInvalidUrlJson(): void
+    {
+        $checkHost = $this->createClient([
+            new Response(200, ['Content-Type' => 'application/json'], '{"error":"invalid_url"}'),
+        ]);
+
+        try {
+            $checkHost->ipInfo('bad$$$host');
+            self::fail('Expected ApiException');
+        } catch (ApiException $e) {
+            self::assertSame('invalid_url', $e->getApiError());
+            self::assertSame(200, $e->getStatusCode());
+        }
+    }
+
+    public function testIpInfoThrowsInvalidResponseOnUnexpectedJson(): void
+    {
+        $checkHost = $this->createClient([
+            new Response(200, ['Content-Type' => 'application/json'], '{"unexpected":true}'),
+        ]);
+
+        $this->expectException(InvalidResponseException::class);
+        $checkHost->ipInfo('mr-alireza.ir');
+    }
+
     public function testUriDeprecatedNodesConstantMaintainsCompatibility(): void
     {
         self::assertSame(Uri::NODES_IPS, Uri::NODES[0]);
